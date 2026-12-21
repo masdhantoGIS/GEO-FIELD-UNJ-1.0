@@ -256,7 +256,7 @@
     let lastPos = null;
     let userMarker = null;
     let pdfOverlay = null;
-    let kmlLayerGroup = L.layerGroup().addTo(map);
+    let kmlLayerGroup = L.featureGroup().addTo(map);
     let pointsLayer = L.layerGroup().addTo(map);
     let trackLine = L.polyline([], { color: '#ef4444', weight: 4 }).addTo(map);
     let measureLine = L.polyline([], { color: '#facc15', weight: 3, dashArray: '6,6' }).addTo(map);
