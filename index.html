@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GeoField UNJ — Survei & GeoPDF</title>
+  <title>GeoField UNJ — Survei, GeoPDF & KML/KMZ</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#0f172a" />
 
@@ -19,23 +19,43 @@
     body, html { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden; background: #0f172a; color: #e2e8f0; }
     #map { height: 100%; width: 100%; z-index: 1; }
 
-    /* Top Status Bar */
+    /* Top Status Bar — TENGAH ATAS (tidak menutup zoom +/-) */
     .topbar {
-      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1000;
-      display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none; gap: 8px;
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      pointer-events: none; max-width: calc(100% - 110px);
     }
     .pill {
-      pointer-events: auto; background: rgba(15, 23, 42, 0.9);
+      pointer-events: auto; background: rgba(15, 23, 42, 0.92);
       border: 1px solid #334155; border-radius: 999px;
-      padding: 6px 12px; font-size: 12px; font-weight: 600;
-      backdrop-filter: blur(6px); display: flex; align-items: center; gap: 6px;
+      padding: 6px 14px; font-size: 12px; font-weight: 600;
+      backdrop-filter: blur(6px); display: flex; align-items: center; gap: 7px;
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.35);
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
     .dot.good { background: #4ade80; }
     .dot.warn { background: #facc15; }
+    .dot.bad { background: #ef4444; }
     .dot.rec { background: #ef4444; animation: pulse 1s infinite; }
     @keyframes pulse { 50% { opacity: 0.3; } }
+
+    /* Panel Tracking Floating (muncul saat tracking aktif/dibuka) */
+    .track-bar {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%); z-index: 1000;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid #334155; border-radius: 14px;
+      padding: 10px 14px; display: none; align-items: center; gap: 10px;
+      backdrop-filter: blur(8px); box-shadow: 0 10px 24px rgba(0,0,0,0.4);
+    }
+    .track-bar.show { display: flex; }
+    .track-info { font-size: 12px; line-height: 1.3; min-width: 96px; }
+    .track-info b { color: #38bdf8; font-size: 13px; }
+    .tbtn {
+      border: none; border-radius: 8px; padding: 7px 12px; font-size: 12px;
+      font-weight: 700; cursor: pointer; color: #fff; background: #334155;
+    }
+    .tbtn.start { background: #22c55e; color: #052e16; }
+    .tbtn.pause { background: #facc15; color: #422006; }
+    .tbtn.stop { background: #ef4444; color: #fff; }
 
     /* Bottom Dock */
     .dock {
@@ -60,9 +80,10 @@
     .modal-bg.show { display: flex; }
     .modal {
       background: #1e293b; border: 1px solid #334155; border-radius: 16px;
-      width: 100%; max-width: 480px; max-height: 85vh; overflow-y: auto; padding: 18px;
+      width: 100%; max-width: 480px; max-height: 86vh; overflow-y: auto; padding: 18px;
     }
     .modal h2 { margin: 0 0 12px; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+    .modal h3 { margin: 14px 0 6px; font-size: 13px; color: #38bdf8; border-top: 1px solid #334155; padding-top: 12px; }
     .modal label { display: block; font-size: 12px; color: #94a3b8; margin: 10px 0 4px; }
     .modal input, .modal select, .modal textarea {
       width: 100%; padding: 9px 11px; border-radius: 8px;
@@ -75,6 +96,16 @@
       background: #38bdf8; color: #0f172a; font-weight: 700; font-size: 14px; cursor: pointer;
     }
     .btn-sec { background: #334155; color: #e2e8f0; }
+    .cam-btn {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; padding: 11px; border-radius: 8px; border: 1px dashed #38bdf8;
+      background: rgba(56, 189, 248, 0.12); color: #38bdf8; font-weight: 700;
+      font-size: 14px; cursor: pointer; margin-top: 6px;
+    }
+    .preview-img {
+      width: 100%; max-height: 160px; object-fit: cover; border-radius: 8px;
+      margin-top: 8px; display: none; border: 1px solid #334155;
+    }
     .close-x { background: none; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; }
     .status-box {
       margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px;
@@ -86,34 +117,65 @@
 </head>
 <body>
 
+  <!-- STATUS GPS DI TENGAH ATAS -->
   <div class="topbar">
-    <div class="pill"><span class="dot" id="gpsDot"></span><span id="gpsText">GPS: Menunggu...</span></div>
-    <div class="pill" id="measurePill" style="display:none;">Jarak: 0 m</div>
+    <div class="pill">
+      <span class="dot" id="gpsDot"></span>
+      <span id="gpsText">GPS: Menunggu sinyal...</span>
+    </div>
+    <div class="pill" id="measurePill" style="display:none;">Jarak Ukur: 0 m</div>
   </div>
 
   <div id="map"></div>
 
+  <!-- PANEL KONTROL TRACKING (START / PAUSE / STOP) -->
+  <div class="track-bar" id="trackBar">
+    <div class="track-info">
+      <div id="trackState">Siap Track</div>
+      <b id="trackDist">0 m</b>
+    </div>
+    <button class="tbtn start" id="btnStartTrack" onclick="startTracking()">Start</button>
+    <button class="tbtn pause" id="btnPauseTrack" onclick="pauseTracking()" style="display:none;">Pause</button>
+    <button class="tbtn stop" id="btnStopTrack" onclick="stopTracking()" style="display:none;">Stop</button>
+  </div>
+
   <div class="dock">
-    <button onclick="openModal('pdfModal')">📄<span>PDF Peta</span></button>
+    <button onclick="openModal('layerModal')">🗺️<span>Layer</span></button>
     <button onclick="startAddPoint()">📍<span>+ Titik</span></button>
     <button id="btnMeasure" onclick="toggleMeasure()">📏<span>Ukur</span></button>
-    <button id="btnTrack" onclick="toggleTrack()">🚶<span>Track</span></button>
+    <button id="btnTrackMenu" onclick="toggleTrackBar()">🚶<span>Track</span></button>
     <button onclick="openModal('exportModal')">📦<span>Export</span></button>
   </div>
 
-  <!-- MODAL: PDF GEOREFERENCING (AUTO GEOPDF + MANUAL) -->
-  <div class="modal-bg" id="pdfModal">
+  <!-- MODAL: LAYER (GEOPDF + KML/KMZ) -->
+  <div class="modal-bg" id="layerModal">
     <div class="modal">
-      <h2>Muat GeoPDF / PDF Peta <button class="close-x" onclick="closeModal('pdfModal')">&times;</button></h2>
-      <label>Pilih File PDF Peta (Halaman 1)</label>
+      <h2>Layer Peta (GeoPDF &amp; KML/KMZ) <button class="close-x" onclick="closeModal('layerModal')">&times;</button></h2>
+
+      <label>1. Upload GeoPDF / PDF Peta (Halaman 1)</label>
       <input type="file" id="pdfFile" accept="application/pdf,.pdf" onchange="detectGeoPdf(this.files[0])" />
       <div class="status-box" id="pdfStatus"></div>
 
-      <label>Sistem Koordinat Input Manual</label>
-      <select id="coordSys">
-        <option value="WGS84">WGS 84 (Lat / Lon Derajat Desimal)</option>
-        <option value="UTM48S">UTM Zone 48S — WGS 84 (Meter)</option>
+      <label>Sistem Koordinat (Global)</label>
+      <select id="coordSys" onchange="toggleUtmZone()">
+        <option value="WGS84">WGS 84 — Lat/Lon (EPSG:4326)</option>
+        <option value="UTM">UTM Global — WGS 84 (Pilih Zona 1–60)</option>
+        <option value="EPSG3857">Web Mercator (EPSG:3857)</option>
       </select>
+
+      <div class="row" id="utmZoneRow" style="display:none;">
+        <div>
+          <label>Zona UTM (1–60)</label>
+          <input type="number" id="utmZone" min="1" max="60" value="48" />
+        </div>
+        <div>
+          <label>Belahan Bumi</label>
+          <select id="utmHemi">
+            <option value="S" selected>South (S)</option>
+            <option value="N">North (N)</option>
+          </select>
+        </div>
+      </div>
 
       <div class="row">
         <div><label id="lblS">Lat Bawah (South)</label><input type="number" id="bSouth" step="any" value="-6.220" /></div>
@@ -126,8 +188,13 @@
 
       <label>Transparansi Overlay PDF: <span id="opVal">70%</span></label>
       <input type="range" id="pdfOpacity" min="0" max="1" step="0.05" value="0.7" oninput="updateOpacity(this.value)" />
-      <button class="btn" onclick="applyPdfOverlay()">Pasang ke Peta</button>
+      <button class="btn" onclick="applyPdfOverlay()">Pasang PDF ke Peta</button>
       <button class="btn btn-sec" onclick="clearPdfOverlay()">Hapus Overlay PDF</button>
+
+      <h3>2. Import KML / KMZ (Referensi AOI)</h3>
+      <input type="file" id="kmlFile" accept=".kml,.kmz" onchange="loadKmlKmz(this.files[0])" />
+      <div class="status-box" id="kmlStatus"></div>
+      <button class="btn btn-sec" onclick="clearKmlLayer()">Hapus Layer KML/KMZ</button>
     </div>
   </div>
 
@@ -141,18 +208,25 @@
       </div>
       <label>ID / Nama Titik</label>
       <input type="text" id="ptName" placeholder="Contoh: T-01 / Patok Batas" />
-      <label>Kategori</label>
-      <select id="ptCat">
-        <option>Penggunaan Lahan</option>
-        <option>Infrastruktur / Saluran</option>
-        <option>Batas Administrasi / Patok</option>
-        <option>Titik Sampel Tanah/Air</option>
-        <option>Lainnya</option>
-      </select>
+
+      <label>Kategori (Pilih atau Ketik Manual)</label>
+      <input type="text" id="ptCat" list="catList" placeholder="Pilih atau ketik kategori..." />
+      <datalist id="catList">
+        <option value="Penggunaan Lahan"></option>
+        <option value="Infrastruktur / Saluran"></option>
+        <option value="Batas Administrasi / Patok"></option>
+        <option value="Titik Sampel Tanah/Air"></option>
+        <option value="Lainnya"></option>
+      </datalist>
+
       <label>Catatan Lapangan</label>
       <textarea id="ptNote" rows="2" placeholder="Kondisi objek, keterangan, dll..."></textarea>
-      <label>Foto Lapangan (Otomatis Kompres + Watermark)</label>
-      <input type="file" id="ptPhoto" accept="image/*" capture="environment" />
+
+      <label>Dokumentasi Foto (Otomatis Kompres + Watermark)</label>
+      <input type="file" id="ptPhotoCam" accept="image/*" capture="environment" style="display:none;" onchange="previewSelectedPhoto(this.files[0])" />
+      <button type="button" class="cam-btn" onclick="document.getElementById('ptPhotoCam').click()">📷 Buka Kamera HP</button>
+      <img id="photoPreview" class="preview-img" alt="Preview foto" />
+
       <button class="btn" onclick="savePoint()">Simpan Titik</button>
     </div>
   </div>
@@ -172,9 +246,6 @@
     if (window.pdfjsLib) {
       pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
-    if (window.proj4) {
-      proj4.defs("EPSG:32748", "+proj=utm +zone=48 +south +datum=WGS84 +units=m +no_defs");
-    }
 
     // Inisialisasi Peta Leaflet
     const map = L.map('map').setView([-6.1944, 106.8780], 13);
@@ -185,13 +256,17 @@
     let lastPos = null;
     let userMarker = null;
     let pdfOverlay = null;
+    let kmlLayerGroup = L.layerGroup().addTo(map);
     let pointsLayer = L.layerGroup().addTo(map);
     let trackLine = L.polyline([], { color: '#ef4444', weight: 4 }).addTo(map);
     let measureLine = L.polyline([], { color: '#facc15', weight: 3, dashArray: '6,6' }).addTo(map);
 
     let isMeasuring = false;
     let measureCoords = [];
-    let isTracking = false;
+    let selectedPhotoFile = null;
+
+    // State Tracking (idle | recording | paused)
+    let trackStatus = 'idle';
     let wakeLock = null;
 
     // Storage lokal
@@ -204,21 +279,34 @@
       if (id === 'exportModal') {
         const pts = getPoints(), trk = getTrack();
         const fotoCount = pts.filter(p => p.photoBase64).length;
+        const dist = calcTotalTrackDistance(trk);
         document.getElementById('summaryStat').innerHTML =
-          `Tersimpan: <b>${pts.length}</b> titik (${fotoCount} foto) &amp; <b>${trk.length}</b> titik track GPS.`;
+          `Tersimpan: <b>${pts.length}</b> titik (${fotoCount} foto) &amp; <b>${trk.length}</b> titik track (${formatDist(dist)}).`;
       }
       document.getElementById(id).classList.add('show');
     }
     function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 
-    // Ubah label saat ganti sistem koordinat manual
-    document.getElementById('coordSys').onchange = (e) => {
-      const isUtm = e.target.value === 'UTM48S';
-      document.getElementById('lblS').textContent = isUtm ? 'Northing Bawah (m)' : 'Lat Bawah (South)';
-      document.getElementById('lblN').textContent = isUtm ? 'Northing Atas (m)' : 'Lat Atas (North)';
-      document.getElementById('lblW').textContent = isUtm ? 'Easting Kiri (m)' : 'Lon Kiri (West)';
-      document.getElementById('lblE').textContent = isUtm ? 'Easting Kanan (m)' : 'Lon Kanan (East)';
-    };
+    const formatDist = (m) => m >= 1000 ? `${(m / 1000).toFixed(3)} km` : `${m.toFixed(1)} m`;
+
+    function calcTotalTrackDistance(coords) {
+      let total = 0;
+      for (let i = 1; i < coords.length; i++) {
+        total += L.latLng(coords[i - 1]).distanceTo(L.latLng(coords[i]));
+      }
+      return total;
+    }
+
+    // Sistem Koordinat Dinamis Global
+    function toggleUtmZone() {
+      const val = document.getElementById('coordSys').value;
+      document.getElementById('utmZoneRow').style.display = val === 'UTM' ? 'flex' : 'none';
+      const isMeter = val === 'UTM' || val === 'EPSG3857';
+      document.getElementById('lblS').textContent = isMeter ? 'Y / Northing Bawah (m)' : 'Lat Bawah (South)';
+      document.getElementById('lblN').textContent = isMeter ? 'Y / Northing Atas (m)' : 'Lat Atas (North)';
+      document.getElementById('lblW').textContent = isMeter ? 'X / Easting Kiri (m)' : 'Lon Kiri (West)';
+      document.getElementById('lblE').textContent = isMeter ? 'X / Easting Kanan (m)' : 'Lon Kanan (East)';
+    }
 
     // Deteksi Otomatis GeoPDF (/GPTS tag ISO 32000-1)
     async function detectGeoPdf(f) {
@@ -237,30 +325,29 @@
           if (nums.length >= 4) {
             const lats = [], lons = [];
             for (let i = 0; i + 1 < nums.length; i += 2) {
-              lats.push(nums[i]);
-              lons.push(nums[i + 1]);
+              lats.push(nums[i]); lons.push(nums[i + 1]);
             }
             const south = Math.min(...lats), north = Math.max(...lats);
             const west = Math.min(...lons), east = Math.max(...lons);
 
             if (south >= -90 && north <= 90 && west >= -180 && east <= 180) {
               document.getElementById('coordSys').value = 'WGS84';
-              document.getElementById('coordSys').dispatchEvent(new Event('change'));
+              toggleUtmZone();
               document.getElementById('bSouth').value = south.toFixed(6);
               document.getElementById('bNorth').value = north.toFixed(6);
               document.getElementById('bWest').value = west.toFixed(6);
               document.getElementById('bEast').value = east.toFixed(6);
               box.className = 'status-box ok';
-              box.textContent = `GeoPDF terdeteksi otomatis! Batas WGS 84 sudah terisi (${south.toFixed(4)}, ${west.toFixed(4)} s/d ${north.toFixed(4)}, ${east.toFixed(4)}). Langsung klik "Pasang ke Peta".`;
+              box.textContent = `GeoPDF terdeteksi! Batas WGS 84 otomatis terisi (${south.toFixed(4)}, ${west.toFixed(4)} s/d ${north.toFixed(4)}, ${east.toFixed(4)}).`;
               return;
             }
           }
         }
         box.className = 'status-box warn';
-        box.textContent = 'Metadata /GPTS GeoPDF tidak ditemukan. Silakan isi batas koordinat manual di bawah (bisa pilih WGS 84 atau UTM 48S).';
-      } catch (err) {
+        box.textContent = 'Metadata /GPTS tidak ditemukan. Silakan isi batas koordinat manual (mendukung WGS 84, semua Zona UTM Global, & Web Mercator).';
+      } catch {
         box.className = 'status-box warn';
-        box.textContent = 'Gagal memindai metadata otomatis. Silakan isi batas koordinat manual.';
+        box.textContent = 'Gagal membaca metadata otomatis. Gunakan input koordinat manual.';
       }
     }
 
@@ -270,8 +357,14 @@
         lastPos = pos;
         const { latitude, longitude, accuracy } = pos.coords;
         const dot = document.getElementById('gpsDot');
-        dot.className = 'dot ' + (accuracy <= 10 ? 'good' : 'warn');
-        document.getElementById('gpsText').textContent = `GPS: ±${accuracy.toFixed(1)} m`;
+
+        let qualityLabel = 'Lemah';
+        let dotClass = 'bad';
+        if (accuracy <= 8) { qualityLabel = 'Lock Kuat'; dotClass = 'good'; }
+        else if (accuracy <= 20) { qualityLabel = 'Sedang'; dotClass = 'warn'; }
+
+        dot.className = 'dot ' + (trackStatus === 'recording' ? 'rec' : dotClass);
+        document.getElementById('gpsText').textContent = `GPS: ±${accuracy.toFixed(1)} m • ${qualityLabel}`;
 
         if (!userMarker) {
           userMarker = L.circleMarker([latitude, longitude], { radius: 7, color: '#fff', weight: 2, fillColor: '#38bdf8', fillOpacity: 1 }).addTo(map);
@@ -279,15 +372,63 @@
           userMarker.setLatLng([latitude, longitude]);
         }
 
-        if (isTracking) {
+        if (trackStatus === 'recording') {
           const trk = getTrack();
-          trk.push([latitude, longitude]);
-          setTrack(trk);
-          trackLine.setLatLngs(trk);
+          const last = trk[trk.length - 1];
+          // Hindari spam titik duplikat jika tidak bergerak (>2m)
+          if (!last || L.latLng(last).distanceTo(L.latLng([latitude, longitude])) >= 2) {
+            trk.push([latitude, longitude]);
+            setTrack(trk);
+            trackLine.setLatLngs(trk);
+            document.getElementById('trackDist').textContent = formatDist(calcTotalTrackDistance(trk));
+          }
         }
       }, () => {
-        document.getElementById('gpsText').textContent = 'GPS Off';
-      }, { enableHighAccuracy: true, maximumAge: 3000 });
+        document.getElementById('gpsDot').className = 'dot bad';
+        document.getElementById('gpsText').textContent = 'GPS Off / Izin ditolak';
+      }, { enableHighAccuracy: true, maximumAge: 2000 });
+    }
+
+    // Panel Tracking: Start / Pause / Stop
+    function toggleTrackBar() {
+      const bar = document.getElementById('trackBar');
+      const showing = bar.classList.toggle('show');
+      document.getElementById('btnTrackMenu').classList.toggle('active', showing && trackStatus !== 'recording');
+      document.getElementById('trackDist').textContent = formatDist(calcTotalTrackDistance(getTrack()));
+    }
+
+    async function startTracking() {
+      trackStatus = 'recording';
+      document.getElementById('trackState').textContent = 'Merekam...';
+      document.getElementById('btnStartTrack').style.display = 'none';
+      document.getElementById('btnPauseTrack').style.display = 'inline-block';
+      document.getElementById('btnStopTrack').style.display = 'inline-block';
+      document.getElementById('btnTrackMenu').classList.add('rec-on');
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      }
+    }
+
+    function pauseTracking() {
+      trackStatus = 'paused';
+      document.getElementById('trackState').textContent = 'Dijeda';
+      document.getElementById('btnStartTrack').textContent = 'Lanjut';
+      document.getElementById('btnStartTrack').style.display = 'inline-block';
+      document.getElementById('btnPauseTrack').style.display = 'none';
+      document.getElementById('btnTrackMenu').classList.remove('rec-on');
+    }
+
+    async function stopTracking() {
+      trackStatus = 'idle';
+      document.getElementById('trackState').textContent = 'Selesai';
+      document.getElementById('btnStartTrack').textContent = 'Start';
+      document.getElementById('btnStartTrack').style.display = 'inline-block';
+      document.getElementById('btnPauseTrack').style.display = 'none';
+      document.getElementById('btnStopTrack').style.display = 'none';
+      document.getElementById('btnTrackMenu').classList.remove('rec-on');
+      if (wakeLock) {
+        try { await wakeLock.release(); wakeLock = null; } catch {}
+      }
     }
 
     // Load data tersimpan
@@ -299,7 +440,9 @@
         if (p.photoBase64) html += `<br><img src="${p.photoBase64}" style="width:160px;margin-top:6px;border-radius:6px;" />`;
         m.bindPopup(html);
       });
-      trackLine.setLatLngs(getTrack());
+      const trk = getTrack();
+      trackLine.setLatLngs(trk);
+      document.getElementById('trackDist').textContent = formatDist(calcTotalTrackDistance(trk));
     }
     renderSavedData();
 
@@ -315,9 +458,20 @@
         document.getElementById('ptLon').value = c.lng.toFixed(6);
       }
       document.getElementById('ptName').value = `T-${String(getPoints().length + 1).padStart(2, '0')}`;
+      document.getElementById('ptCat').value = '';
       document.getElementById('ptNote').value = '';
-      document.getElementById('ptPhoto').value = '';
+      document.getElementById('ptPhotoCam').value = '';
+      selectedPhotoFile = null;
+      document.getElementById('photoPreview').style.display = 'none';
       openModal('pointModal');
+    }
+
+    function previewSelectedPhoto(file) {
+      if (!file) return;
+      selectedPhotoFile = file;
+      const img = document.getElementById('photoPreview');
+      img.src = URL.createObjectURL(file);
+      img.style.display = 'block';
     }
 
     // Kompres + Watermark Foto via Canvas
@@ -345,13 +499,12 @@
       const lat = parseFloat(document.getElementById('ptLat').value);
       const lon = parseFloat(document.getElementById('ptLon').value);
       const name = document.getElementById('ptName').value.trim() || `T-${getPoints().length + 1}`;
-      const category = document.getElementById('ptCat').value;
+      const category = document.getElementById('ptCat').value.trim() || 'Umum';
       const note = document.getElementById('ptNote').value.trim();
-      const photoFile = document.getElementById('ptPhoto').files[0];
 
       let photoBase64 = null, photoName = '';
-      if (photoFile) {
-        photoBase64 = await processPhoto(photoFile, lat.toFixed(6), lon.toFixed(6), name);
+      if (selectedPhotoFile) {
+        photoBase64 = await processPhoto(selectedPhotoFile, lat.toFixed(6), lon.toFixed(6), name);
         photoName = `${name.replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`;
       }
 
@@ -385,23 +538,10 @@
       for (let i = 1; i < measureCoords.length; i++) {
         total += measureCoords[i - 1].distanceTo(measureCoords[i]);
       }
-      document.getElementById('measurePill').textContent =
-        `Jarak: ${total >= 1000 ? (total / 1000).toFixed(3) + ' km' : total.toFixed(1) + ' m'}`;
+      document.getElementById('measurePill').textContent = `Jarak Ukur: ${formatDist(total)}`;
     });
 
-    // Live Tracking + Screen Wake Lock
-    async function toggleTrack() {
-      isTracking = !isTracking;
-      const btn = document.getElementById('btnTrack');
-      btn.classList.toggle('rec-on', isTracking);
-      if (isTracking && 'wakeLock' in navigator) {
-        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
-      } else if (wakeLock) {
-        try { await wakeLock.release(); wakeLock = null; } catch {}
-      }
-    }
-
-    // Pasang PDF Overlay (WGS 84 atau konversi UTM 48S)
+    // Pasang PDF Overlay (WGS 84 / UTM Global / Web Mercator)
     async function applyPdfOverlay() {
       const f = document.getElementById('pdfFile').files[0];
       if (!f) return alert('Pilih file PDF terlebih dahulu.');
@@ -419,18 +559,25 @@
       let n = parseFloat(document.getElementById('bNorth').value);
       let e = parseFloat(document.getElementById('bEast').value);
 
-      if (document.getElementById('coordSys').value === 'UTM48S' && window.proj4) {
-        const sw = proj4('EPSG:32748', 'WGS84', [w, s]);
-        const ne = proj4('EPSG:32748', 'WGS84', [e, n]);
-        w = sw[0]; s = sw[1];
-        e = ne[0]; n = ne[1];
+      const sys = document.getElementById('coordSys').value;
+      if (sys === 'UTM' && window.proj4) {
+        const zone = parseInt(document.getElementById('utmZone').value) || 48;
+        const hemi = document.getElementById('utmHemi').value === 'S' ? '+south' : '';
+        const srcProj = `+proj=utm +zone=${zone} ${hemi} +datum=WGS84 +units=m +no_defs`;
+        const sw = proj4(srcProj, 'WGS84', [w, s]);
+        const ne = proj4(srcProj, 'WGS84', [e, n]);
+        w = sw[0]; s = sw[1]; e = ne[0]; n = ne[1];
+      } else if (sys === 'EPSG3857' && window.proj4) {
+        const sw = proj4('EPSG:3857', 'WGS84', [w, s]);
+        const ne = proj4('EPSG:3857', 'WGS84', [e, n]);
+        w = sw[0]; s = sw[1]; e = ne[0]; n = ne[1];
       }
 
       const bounds = [[s, w], [n, e]];
       if (pdfOverlay) map.removeLayer(pdfOverlay);
       pdfOverlay = L.imageOverlay(imgUrl, bounds, { opacity: parseFloat(document.getElementById('pdfOpacity').value) }).addTo(map);
       map.fitBounds(bounds);
-      closeModal('pdfModal');
+      closeModal('layerModal');
     }
     function updateOpacity(v) {
       document.getElementById('opVal').textContent = Math.round(v * 100) + '%';
@@ -440,7 +587,69 @@
       if (pdfOverlay) { map.removeLayer(pdfOverlay); pdfOverlay = null; }
     }
 
-    // Export Paket ZIP (GeoJSON + CSV + Foto)
+    // Import KML / KMZ (Parser Native tanpa library berat)
+    async function loadKmlKmz(file) {
+      const box = document.getElementById('kmlStatus');
+      box.className = 'status-box';
+      if (!file) return;
+      try {
+        let kmlText = '';
+        if (file.name.toLowerCase().endsWith('.kmz')) {
+          const zip = await JSZip.loadAsync(file);
+          const kmlEntry = Object.keys(zip.files).find(n => n.toLowerCase().endsWith('.kml'));
+          if (!kmlEntry) throw new Error('File .kml tidak ditemukan di dalam arsip .kmz');
+          kmlText = await zip.files[kmlEntry].async('string');
+        } else {
+          kmlText = await file.text();
+        }
+
+        const xml = new DOMParser().parseFromString(kmlText, 'text/xml');
+        const placemarks = Array.from(xml.getElementsByTagName('Placemark'));
+        let count = 0;
+
+        const parseCoords = (str) => str.trim().split(/\s+/).map(p => {
+          const [lon, lat] = p.split(',').map(Number);
+          return (!isNaN(lat) && !isNaN(lon)) ? [lat, lon] : null;
+        }).filter(Boolean);
+
+        placemarks.forEach(pm => {
+          const name = pm.getElementsByTagName('name')[0]?.textContent || 'Fitur KML';
+          const pt = pm.getElementsByTagName('Point')[0]?.getElementsByTagName('coordinates')[0]?.textContent;
+          const ls = pm.getElementsByTagName('LineString')[0]?.getElementsByTagName('coordinates')[0]?.textContent;
+          const pg = pm.getElementsByTagName('Polygon')[0]?.getElementsByTagName('coordinates')[0]?.textContent;
+
+          if (pt) {
+            const c = parseCoords(pt);
+            if (c[0]) { L.circleMarker(c[0], { radius: 6, color: '#f97316', fillColor: '#fb923c', fillOpacity: 0.85 }).bindPopup(name).addTo(kmlLayerGroup); count++; }
+          }
+          if (ls) {
+            const c = parseCoords(ls);
+            if (c.length) { L.polyline(c, { color: '#f97316', weight: 3 }).bindPopup(name).addTo(kmlLayerGroup); count++; }
+          }
+          if (pg) {
+            const c = parseCoords(pg);
+            if (c.length) { L.polygon(c, { color: '#f97316', weight: 2, fillOpacity: 0.2 }).bindPopup(name).addTo(kmlLayerGroup); count++; }
+          }
+        });
+
+        if (count > 0) {
+          map.fitBounds(kmlLayerGroup.getBounds(), { padding: [20, 20] });
+          box.className = 'status-box ok';
+          box.textContent = `Berhasil memuat ${count} fitur dari ${file.name}.`;
+        } else {
+          throw new Error('Tidak ada geometri Point/Line/Polygon yang terbaca.');
+        }
+      } catch (err) {
+        box.className = 'status-box warn';
+        box.textContent = 'Gagal memuat KML/KMZ: ' + err.message;
+      }
+    }
+    function clearKmlLayer() {
+      kmlLayerGroup.clearLayers();
+      document.getElementById('kmlStatus').className = 'status-box';
+    }
+
+    // Export Paket ZIP
     async function exportZip() {
       const zip = new JSZip();
       const pts = getPoints(), trk = getTrack();
@@ -460,7 +669,7 @@
           type: 'FeatureCollection',
           features: [{
             type: 'Feature',
-            properties: { name: 'Track_Survei' },
+            properties: { name: 'Track_Survei', distance_m: Math.round(calcTotalTrackDistance(trk)) },
             geometry: { type: 'LineString', coordinates: trk.map(c => [c[1], c[0]]) }
           }]
         };
